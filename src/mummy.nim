@@ -913,7 +913,9 @@ proc afterRecvWebSocket(
       # Per spec, control frames are only allowed payloads up to 125 bytes
       return true # Close the connection
 
-    if dataEntry.frameState.frameLen + payloadLen > server.maxMessageLen:
+    # payloadLen < 0: a 32-bit length does not fit a 32-bit int
+    if payloadLen < 0 or
+        payloadLen > server.maxMessageLen - dataEntry.frameState.frameLen:
       server.log(DebugLevel, "Dropped WebSocket, message too long")
       return true # Message is too large, close the connection
 
@@ -1260,7 +1262,10 @@ proc afterRecvHttp(
       except Exception as e:
         return true # Parsing chunk length failed, close the connection
 
-      if dataEntry.requestState.contentLength + chunkLen > server.maxBodyLen:
+      # Subtract instead of adding: a chunk length near int.high would wrap the
+      # sum to a negative number (range checks are off in a -d:danger build)
+      # and pass, or raise out of the serving thread in any other.
+      if chunkLen > server.maxBodyLen - dataEntry.requestState.contentLength:
         server.log(DebugLevel, "Dropped connection, body too long")
         return true # Body is too large, close the connection
 
